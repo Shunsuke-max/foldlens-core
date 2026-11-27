@@ -64,4 +64,40 @@ describe('bounded analysis tools', () => {
     expect(consensus.data.reproducibilityAssessable).toBe(false);
     expect(consensus.summary).toContain('cannot be assessed');
   });
+
+  it('handles unknown tool names and malformed JSON arguments safely without leaking evidence refs', () => {
+    const { execute } = buildAnalysisTools(dataset, facts);
+    const unknown = JSON.parse(execute('delete_everything', JSON.stringify({})).output);
+    const badJson = JSON.parse(execute('inspect_interface', '{not valid json').output);
+    const wrongSchema = JSON.parse(execute('inspect_interface', JSON.stringify({ predictionId: prediction.id })).output);
+
+    expect(unknown).toMatchObject({ ok: false, data: null, availableEvidenceRefs: [] });
+    expect(unknown.summary).toContain('Unknown analysis tool');
+    expect(badJson).toMatchObject({ ok: false, data: null, availableEvidenceRefs: [] });
+    expect(badJson.summary).toContain('Invalid arguments');
+    expect(wrongSchema).toMatchObject({ ok: false, data: null, availableEvidenceRefs: [] });
+    expect(wrongSchema.summary).toContain('Invalid arguments');
+  });
+
+  it('unlocks primary_interface_consensus only when consensus reproducibility is assessable', () => {
+    const blockedTools = buildAnalysisTools(dataset, facts);
+    const blockedObs = JSON.parse(blockedTools.execute('compare_interface_consistency', JSON.stringify({ chainA: 'A', chainB: 'B' })).output);
+    expect(blockedObs.availableEvidenceRefs).toEqual([]);
+
+    const distinctDataset = structuredClone(dataset);
+    distinctDataset.independentCoordinateSetCount = 2;
+    distinctDataset.consensusInterfaces[0] = {
+      ...distinctDataset.consensusInterfaces[0],
+      reproducibilityAssessable: true,
+      similarContactCount: 2,
+      contactComparableCount: 2,
+      medianContactJaccard: 0.85,
+    };
+    const unlockedTools = buildAnalysisTools(distinctDataset, facts);
+    const unlockedObs = JSON.parse(unlockedTools.execute('compare_interface_consistency', JSON.stringify({ chainA: 'B', chainB: 'A' })).output);
+    expect(unlockedObs.ok).toBe(true);
+    expect(unlockedObs.availableEvidenceRefs).toEqual(['primary_interface_consensus']);
+    expect(unlockedObs.summary).toContain('2/2 coordinate models');
+    expect(unlockedObs.summary).toContain('85%');
+  });
 });

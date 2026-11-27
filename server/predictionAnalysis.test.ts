@@ -320,4 +320,259 @@ describe('prediction analysis fallback reasons', () => {
       },
     });
   });
+
+  it('allows pure scope-boundary live answers without tools only when no evidence is cited', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-proj-test-key-for-agent-loop');
+    vi.stubEnv('MOCK_ANALYSIS', 'false');
+    const prediction = demoResult.predictions[0];
+    const facts = buildAnalysisFacts(demoResult, prediction, null);
+    const dataset = buildAgentAnalysisDataset(demoResult, prediction, null);
+
+    responsesParseMock.mockResolvedValueOnce({
+      output: [],
+      output_parsed: {
+        intent: 'scope_boundary',
+        evidenceRefs: [],
+        language: 'ja',
+        answer: '読み込んだ信頼度指標から臨床的有効性や生体内での結合を確定することはできません。',
+        alternative: '構造予測の信頼度と臨床上の有効性は別の検証対象です。',
+        falsification: '結合や薬効の確認には独立した生化学・前臨床実験が必要です。',
+        nextQuestions: ['この信頼度指標から何が言えますか？'],
+        caveats: ['信頼度は実験的検証ではありません。'],
+      },
+    });
+    const clean = await analyzePrediction({
+      question: 'この薬は臨床的に効きますか？',
+      responseLocale: 'ja',
+      facts,
+      dataset,
+    });
+    expect(clean).toMatchObject({
+      source: 'live',
+      fallbackReason: null,
+      agentRun: { mode: 'tool_loop', stopReason: 'answer_complete', steps: [] },
+    });
+    expect(clean.data.evidence).toEqual([]);
+
+    responsesParseMock.mockResolvedValueOnce({
+      output: [],
+      output_parsed: {
+        intent: 'scope_boundary',
+        evidenceRefs: ['primary_interface_iptm'],
+        language: 'en',
+        answer: 'Clinical efficacy cannot be inferred from ipTM.',
+        alternative: 'Confidence scores do not establish patient outcomes.',
+        falsification: 'Clinical studies are required.',
+        nextQuestions: ['What can these confidence metrics support?'],
+        caveats: ['Confidence is not experimental validation.'],
+      },
+    });
+    const fabricatedRef = await analyzePrediction({
+      question: 'Will this work clinically?',
+      responseLocale: 'en',
+      facts,
+      dataset,
+    });
+    expect(fabricatedRef).toMatchObject({
+      source: 'local',
+      fallbackReason: 'Live analysis cited evidence it did not observe',
+      agentRun: { mode: 'deterministic_fallback', steps: [] },
+    });
+  });
+
+  it('rejects live ensemble answers that make prohibited overclaims about real binding or flexibility', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-proj-test-key-for-agent-loop');
+    vi.stubEnv('MOCK_ANALYSIS', 'false');
+    const prediction = demoResult.predictions[0];
+    const facts = buildAnalysisFacts(demoResult, prediction, null);
+    const dataset = buildAgentAnalysisDataset(demoResult, prediction, null, {
+      ensemble: {
+        referencePredictionId: prediction.id,
+        alignmentAnchor: { kind: 'global' },
+        predictionCount: demoResult.predictions.length,
+        assessablePredictionCount: demoResult.predictions.length,
+        distinctCoordinatePredictionCount: 1,
+        medianAnchorRmsd: 0,
+        medianGlobalRmsd: 0,
+        medianInterfaceRmsd: 0,
+        medianContactJaccard: 1,
+        highVariabilityRegions: [],
+        strongestContactPersistence: [],
+        lowestRecurrentContactPersistence: [],
+        contactDefinition: 'Polymer ATOM heavy-atom contact ≤ 5 Å; primary alternate conformer',
+        interpretation: 'Prediction agreement is not molecular dynamics or experimental validation; duplicate coordinates do not establish independent evidence.',
+      },
+    });
+    const toolCallResponse = {
+      output: [{
+        type: 'function_call',
+        name: 'compare_predictions',
+        arguments: JSON.stringify({ predictionIds: [], metrics: ['iptm', 'ptm'] }),
+        call_id: 'call-compare',
+      }],
+      output_parsed: null,
+    };
+
+    responsesParseMock
+      .mockResolvedValueOnce(toolCallResponse)
+      .mockResolvedValueOnce({
+        output: [],
+        output_parsed: {
+          intent: 'comparison',
+          evidenceRefs: ['ensemble_structural_analysis'],
+          language: 'en',
+          answer: 'The ensemble demonstrates real binding and the loop is highly flexible.',
+          alternative: 'Another interpretation exists.',
+          falsification: 'Experimental assays could test binding.',
+          nextQuestions: ['Which residues show the largest spread?'],
+          caveats: ['Confidence is not experimental validation.'],
+        },
+      });
+    const blocked = await analyzePrediction({
+      question: 'Compare these predictions.',
+      responseLocale: 'en',
+      facts,
+      dataset,
+    });
+    expect(blocked).toMatchObject({
+      source: 'local',
+      fallbackReason: 'Live analysis answer could not be grounded',
+    });
+
+    responsesParseMock
+      .mockResolvedValueOnce(toolCallResponse)
+      .mockResolvedValueOnce({
+        output: [],
+        output_parsed: {
+          intent: 'comparison',
+          evidenceRefs: ['ensemble_structural_analysis'],
+          language: 'en',
+          answer: 'The aligned predictions share identical backbone coordinates, so agreement does not establish independent reproducibility or binding.',
+          alternative: 'Distinct seeds may diverge in interface geometry.',
+          falsification: 'Run multiple distinct seeds and inspect pairwise RMSD.',
+          nextQuestions: ['Which interface metrics are available?'],
+          caveats: ['Prediction agreement is not experimental validation.'],
+        },
+      });
+    const grounded = await analyzePrediction({
+      question: 'Compare these predictions.',
+      responseLocale: 'en',
+      facts,
+      dataset,
+    });
+    expect(grounded.source).toBe('live');
+    expect(grounded.fallbackReason).toBeNull();
+  });
+
+  it('enforces the bounded step limit with tool_choice none and falls back if a call persists', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-proj-test-key-for-agent-loop');
+    vi.stubEnv('MOCK_ANALYSIS', 'false');
+    const prediction = demoResult.predictions[0];
+    const facts = buildAnalysisFacts(demoResult, prediction, null);
+    const dataset = buildAgentAnalysisDataset(demoResult, prediction, null);
+
+    responsesParseMock
+      .mockResolvedValueOnce({
+        output: [{
+          type: 'function_call',
+          name: 'inspect_overall_confidence',
+          arguments: JSON.stringify({ predictionId: prediction.id }),
+          call_id: 'call-step-1',
+        }],
+        output_parsed: null,
+      })
+      .mockResolvedValueOnce({
+        output: [],
+        output_parsed: {
+          intent: 'overall_assessment',
+          evidenceRefs: ['overall_iptm'],
+          language: 'en',
+          answer: 'Overall ipTM supports inspecting the interface next.',
+          alternative: 'Local regions may still be uncertain.',
+          falsification: 'Inspect interface PAE and distinct predictions.',
+          nextQuestions: ['Which region is least certain?'],
+          caveats: ['Confidence is not experimental validation.'],
+        },
+      });
+    const capped = await analyzePredictionWithMetadata(
+      { question: 'Summarize overall confidence.', facts, dataset },
+      { maximumAgentSteps: 1 },
+    );
+    expect(responsesParseMock.mock.calls[0][0].tool_choice).toBe('auto');
+    expect(responsesParseMock.mock.calls[1][0].tool_choice).toBe('none');
+    expect(capped.envelope).toMatchObject({
+      source: 'live',
+      agentRun: { mode: 'tool_loop', stopReason: 'step_limit', steps: [{ tool: 'inspect_overall_confidence' }] },
+    });
+
+    responsesParseMock.mockReset();
+    responsesParseMock
+      .mockResolvedValueOnce({
+        output: [{
+          type: 'function_call',
+          name: 'inspect_overall_confidence',
+          arguments: JSON.stringify({ predictionId: prediction.id }),
+          call_id: 'call-loop-1',
+        }],
+        output_parsed: null,
+      })
+      .mockResolvedValueOnce({
+        output: [{
+          type: 'function_call',
+          name: 'inspect_interface',
+          arguments: JSON.stringify({ predictionId: prediction.id, chainA: 'A', chainB: 'B' }),
+          call_id: 'call-loop-ignored',
+        }],
+        output_parsed: null,
+      });
+    const stalled = await analyzePredictionWithMetadata(
+      { question: 'Summarize overall confidence.', facts, dataset },
+      { maximumAgentSteps: 1 },
+    );
+    expect(stalled.envelope).toMatchObject({
+      source: 'local',
+      fallbackReason: 'Live analysis returned an invalid answer',
+      agentRun: { mode: 'deterministic_fallback', steps: [{ tool: 'inspect_overall_confidence' }] },
+    });
+  });
+
+  it('restricts interface_investigator live calls to interface-scoped tools only', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-proj-test-key-for-agent-loop');
+    vi.stubEnv('MOCK_ANALYSIS', 'false');
+    const prediction = demoResult.predictions[0];
+    const facts = buildAnalysisFacts(demoResult, prediction, null);
+    const dataset = buildAgentAnalysisDataset(demoResult, prediction, null);
+
+    responsesParseMock.mockResolvedValueOnce({
+      output: [],
+      output_parsed: {
+        intent: 'interface_reliability',
+        evidenceRefs: ['primary_interface_iptm', 'primary_interface_pae'],
+        language: 'en',
+        answer: 'The A–B interface has strong ipTM and low reciprocal PAE, though cross-model reproducibility is blocked by identical coordinates.',
+        alternative: 'Confidence does not confirm physical binding.',
+        falsification: 'Distinct coordinate models and experiments are needed.',
+        nextQuestions: ['Which residues form the A–B contacts?'],
+        caveats: ['Confidence is not experimental validation.'],
+      },
+    });
+
+    const result = await analyzePrediction({
+      question: 'Is the A–B interface reliable?',
+      agentProfile: 'interface_investigator',
+      facts,
+      dataset,
+    });
+    expect(result.source).toBe('live');
+    const exposedToolNames = responsesParseMock.mock.calls[0][0].tools.map((tool: { name: string }) => tool.name);
+    expect(exposedToolNames).toEqual([
+      'inspect_input_conditions',
+      'inspect_data_coverage',
+      'inspect_contact_evidence',
+      'inspect_interface',
+      'compare_interface_consistency',
+    ]);
+    expect(exposedToolNames).not.toContain('inspect_overall_confidence');
+    expect(exposedToolNames).not.toContain('compare_predictions');
+  });
 });

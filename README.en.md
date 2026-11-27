@@ -21,7 +21,7 @@ English | [日本語](./README.md)
 1. **[`server/predictionAnalysis.ts`](./server/predictionAnalysis.ts)** — Bounded 4-step Action–Observation research agent using OpenAI Responses API + Zod 4 structured outputs. Rounded metrics, evidence cards, and viewer actions are materialized deterministically on the server rather than trusted to free-form model text, with strict scope boundaries rejecting clinical/in-vivo claims.
 2. **[`server/analysisTools.ts`](./server/analysisTools.ts)** — Six strict, read-only deterministic tools exposed to the agent (overall confidence, chain-pair interface, uncertain regions, PAE selection, cross-model metric comparison, and distinct-coordinate contact consistency).
 3. **[`src/lib/analysisSchema.ts`](./src/lib/analysisSchema.ts)** — Strict Zod 4 request/response and tool contracts.
-4. **[`server/predictionAnalysis.test.ts`](./server/predictionAnalysis.test.ts) & [`server/analysisTools.test.ts`](./server/analysisTools.test.ts)** — Contract tests for agent tool loops, offline fallback, and scientific scope guardrails.
+4. **[`server/predictionAnalysis.test.ts`](./server/predictionAnalysis.test.ts), [`server/analysisTools.test.ts`](./server/analysisTools.test.ts) & [`src/lib/duplicateCoordinateGate.test.ts`](./src/lib/duplicateCoordinateGate.test.ts)** — Contract tests for agent tool loops, offline fallback, scope/overclaim guardrails, and duplicate-coordinate gate boundaries.
 
 ### For Data Science Reviewers (Structural Comparison, Uncertainty & Calibration)
 1. **[`src/lib/ensembleAnalysis.ts`](./src/lib/ensembleAnalysis.ts)** — Kabsch alignment, pairwise global & interface RMSD matrices, medoid selection, structural clustering, and per-residue positional variability.
@@ -65,7 +65,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` runs strict TypeScript type checking (`tsc --noEmit`) and the fully offline Vitest suite (**19 test files, 125 tests**, no API key required).
+`npm run verify` runs strict TypeScript type checking (`tsc --noEmit`) and the fully offline Vitest suite (**20 test files, 145 tests**, no API key required).
 
 ### Offline Benchmarks
 

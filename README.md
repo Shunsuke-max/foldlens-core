@@ -23,7 +23,7 @@
 1. **[`server/predictionAnalysis.ts`](./server/predictionAnalysis.ts)** — 最大 4 ステップの Action–Observation ループ（OpenAI Responses API + Zod 4 構造化出力）。数値の丸め・根拠カード・ビューア操作は LLM ではなくサーバー側の決定論的ファクトから組み立て、スコープ外の主張（臨床効果・in vivo 結合など）を遮断します。
 2. **[`server/analysisTools.ts`](./server/analysisTools.ts)** — LLM に公開する 6 つの読み取り専用・決定論的分析ツール（全体信頼度・鎖間界面・不確かさ領域・PAE 選択範囲・モデル間指標比較・界面接触の一致性）。
 3. **[`src/lib/analysisSchema.ts`](./src/lib/analysisSchema.ts)** — リクエスト・レスポンス・ツール契約の厳密な Zod 4 スキーマ。
-4. **[`server/predictionAnalysis.test.ts`](./server/predictionAnalysis.test.ts) / [`server/analysisTools.test.ts`](./server/analysisTools.test.ts)** — エージェントループ、フォールバック、スコープ境界の契約テスト。
+4. **[`server/predictionAnalysis.test.ts`](./server/predictionAnalysis.test.ts) / [`server/analysisTools.test.ts`](./server/analysisTools.test.ts) / [`src/lib/duplicateCoordinateGate.test.ts`](./src/lib/duplicateCoordinateGate.test.ts)** — エージェントループ、フォールバック、スコープ遮断・過剰主張ブロック、および重複座標ゲート境界条件の契約テスト。
 
 ### データサイエンティスト視点（構造比較・不確かさ定量・キャリブレーション）
 1. **[`src/lib/ensembleAnalysis.ts`](./src/lib/ensembleAnalysis.ts)** — 複数モデル間の Kabsch 重ね合わせ、全体 RMSD / 界面 RMSD、メドイド選定、構造クラスタリング、残基ごとの位置ばらつき算出。
@@ -67,7 +67,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` は TypeScript の厳密型チェック（`tsc --noEmit`）と、API キー不要・完全オフラインの Vitest 自動テスト（**19 テストファイル・125 テスト**）を実行します。
+`npm run verify` は TypeScript の厳密型チェック（`tsc --noEmit`）と、API キー不要・完全オフラインの Vitest 自動テスト（**20 テストファイル・145 テスト**）を実行します。
 
 ### オフラインベンチマークの実行
 

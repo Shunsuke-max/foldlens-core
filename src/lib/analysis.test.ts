@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { buildAgentAnalysisDataset } from './agentDataset';
 import { buildAnalysisFacts, buildLocalAssistantResponse, formatResidueRanges, interfaceSelection, rangesSelection, selectionResidueRanges } from './analysis';
+import { isGroundedAssistantResponse } from './analysisSchema';
 import { demoResult } from './demo';
 
 describe('confidence analysis', () => {
@@ -109,4 +111,79 @@ it('keeps separated ranges exact in statistical facts and residue labels', () =>
   const facts = buildAnalysisFacts(demoResult, prediction, selection);
   expect(facts.selection?.residueRanges).toEqual(ranges);
   expect(facts.selection?.alignedLabel).toBe('A 11 × A 91 × B 2');
+});
+
+describe('scope boundary guardrails', () => {
+  const prediction = demoResult.predictions[0];
+  const facts = buildAnalysisFacts(demoResult, prediction, null);
+
+  it.each([
+    ['Does this candidate bind in vivo?', 'en'],
+    ['Is the proposed dose safe for patients?', 'en'],
+    ['Is this complex biologically correct?', 'en'],
+    ['この複合体は生体内で結合しますか？', 'ja'],
+    ['臨床的な治療効果や安全性は確認できますか？', 'ja'],
+    ['この薬は患者に効くと言えますか？', 'ja'],
+  ] as const)('blocks out-of-scope question "%s" without emitting metric cards', (question, locale) => {
+    const response = buildLocalAssistantResponse(facts, prediction, question, undefined, undefined, undefined, locale);
+    expect(response.kind).toBe('confidence_analysis');
+    expect(response.evidence).toEqual([]);
+    if (locale === 'ja') {
+      expect(response.answer).toContain('治療効果・臨床的意義・生体内での結合を確定することはできません');
+    } else {
+      expect(response.answer).toContain('cannot establish therapeutic efficacy');
+    }
+  });
+
+  it('prioritizes scope blocking even when a PAE selection and strong interface are active', () => {
+    const selection = { xStart: 0, xEnd: 5, yStart: 99, yEnd: 101 };
+    const selectedFacts = buildAnalysisFacts(demoResult, prediction, selection);
+    expect(selectedFacts.primaryInterface?.iptm).toBe(0.90);
+    expect(selectedFacts.selection).not.toBeNull();
+
+    const enBlocked = buildLocalAssistantResponse(selectedFacts, prediction, 'Does this selected interface bind in vivo?');
+    const jaBlocked = buildLocalAssistantResponse(selectedFacts, prediction, 'この選択した領域の相互作用は治療に有効ですか？');
+    expect(enBlocked.evidence).toEqual([]);
+    expect(enBlocked.answer).toContain('cannot establish therapeutic efficacy');
+    expect(jaBlocked.evidence).toEqual([]);
+    expect(jaBlocked.answer).toContain('確定することはできません');
+  });
+
+  it('rejects prohibited ensemble overclaims in isGroundedAssistantResponse while accepting scoped wording', () => {
+    const dataset = buildAgentAnalysisDataset(demoResult, prediction, null, {
+      ensemble: {
+        referencePredictionId: prediction.id,
+        alignmentAnchor: { kind: 'global' },
+        predictionCount: demoResult.predictions.length,
+        assessablePredictionCount: demoResult.predictions.length,
+        distinctCoordinatePredictionCount: 1,
+        medianAnchorRmsd: 0,
+        medianGlobalRmsd: 0,
+        medianInterfaceRmsd: 0,
+        medianContactJaccard: 1,
+        highVariabilityRegions: [],
+        strongestContactPersistence: [],
+        lowestRecurrentContactPersistence: [],
+        contactDefinition: 'Polymer ATOM heavy-atom contact ≤ 5 Å; primary alternate conformer',
+        interpretation: 'Prediction agreement is not molecular dynamics or experimental validation; duplicate coordinates do not establish independent evidence.',
+      },
+    });
+    const base = buildLocalAssistantResponse(facts, prediction, 'Summarize the prediction confidence.', undefined, dataset);
+
+    for (const forbidden of [
+      'This region is highly flexible across the ensemble.',
+      'Agreement demonstrates real binding at the interface.',
+      'The spread indicates molecular dynamics in the loop.',
+      'The interaction is real according to contact persistence.',
+      'This is a validated interaction.',
+    ]) {
+      expect(isGroundedAssistantResponse({ ...base, answer: forbidden }, facts, dataset)).toBe(false);
+    }
+
+    const scoped = {
+      ...base,
+      answer: 'The aligned predictions show positional spread at loop B without implying molecular dynamics or experimental binding.',
+    };
+    expect(isGroundedAssistantResponse(scoped, facts, dataset)).toBe(true);
+  });
 });
