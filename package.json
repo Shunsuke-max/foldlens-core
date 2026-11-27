@@ -1,0 +1,31 @@
+{
+  "name": "foldlens-core",
+  "version": "0.2.8",
+  "description": "Deterministic AlphaFold 3 structural ensemble analysis engine, 6-tool grounded AI research agent, and calibration/benchmark suite for FoldLens.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0 <21 || >=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "npm run typecheck && npm run test",
+    "calibrate:findings": "tsx script/calibrate_af3_corpus.ts",
+    "benchmark:analysis": "node --import tsx script/benchmark_analysis.ts",
+    "benchmark:ensemble": "node --import tsx script/benchmark_ensemble.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "fzstd": "^0.1.1",
+    "openai": "^6.48.0",
+    "tsx": "^4.23.1",
+    "zod": "^4.4.3",
+    "@noble/hashes": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

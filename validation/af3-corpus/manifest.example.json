@@ -1,0 +1,39 @@
+{
+  "corpusId": "af3-review-corpus-v1",
+  "description": "Domain-reviewed AF3 ensembles for FoldLens Finding calibration.",
+  "sourceUrl": "https://example.org/dataset-record",
+  "sourceCitation": "Replace with the dataset's required citation.",
+  "termsAcknowledged": false,
+  "review": {
+    "reviewerId": "domain-reviewer-or-team-id",
+    "reviewedAt": "2026-08-30",
+    "blindedToFoldLensOutput": true
+  },
+  "coveragePolicy": {
+    "minimumCaseCount": 12,
+    "requiredTags": [
+      "heteromer",
+      "homomer",
+      "local-global-disagreement",
+      "outlier",
+      "no-dominant-group",
+      "missing-pae",
+      "negative-or-ambiguous"
+    ]
+  },
+  "cases": [
+    {
+      "id": "stable-heteromer-01",
+      "description": "Five independently sampled structures judged to reproduce the same A–B interface.",
+      "path": "data/stable-heteromer-01",
+      "expectedPrimaryType": "interface_reproducibility",
+      "expectedPrimaryStatus": "supported",
+      "labelRationale": "Independent structural review found the same contacting residue set and no decision-changing global disagreement.",
+      "tags": ["heteromer", "stable-interface"],
+      "requiredEvidenceKinds": [
+        "interface_consensus_count",
+        "contact_overlap"
+      ]
+    }
+  ]
+}
